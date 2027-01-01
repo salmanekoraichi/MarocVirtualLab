@@ -372,6 +372,14 @@ export interface ChemistrySandboxResult {
   precipitateColors: string[];
   /** Exothermic temperature rise ΔT (°C). */
   deltaTempC: number;
+  /** CO₂ released in total, in mL at room temperature. */
+  gasMl: number;
+  /** Acid and base that have neutralized each other, in mmol. */
+  neutralizedMmol: number;
+  /** Solids formed, in mmol, same order as precipitateColors. */
+  precipitateMmol: number[];
+  /** Chalk the acid has not dissolved, in g. */
+  chalkLeftG: number;
 }
 
 const KA_CH3COOH = 1.8e-5; // pKa = 4.745
@@ -380,7 +388,7 @@ const PKA_CH3COOH = -Math.log10(KA_CH3COOH);
 export function solveChemistrySandbox(
   amountsMl: Record<string, number>,
 ): ChemistrySandboxResult {
-  const getAmt = (id: string): number => Math.max(0, Math.min(100, amountsMl[id] ?? 0));
+  const getAmt = (id: string): number => Math.max(0, Math.min(250, amountsMl[id] ?? 0));
 
   const hcl = getAmt('hcl');
   const naoh = getAmt('naoh');
@@ -408,6 +416,10 @@ export function solveChemistrySandbox(
       hasBubbles: false,
       precipitateColors: [],
       deltaTempC: 0,
+      gasMl: 0,
+      neutralizedMmol: 0,
+      precipitateMmol: [],
+      chalkLeftG: 0,
     };
   }
 
@@ -419,41 +431,53 @@ export function solveChemistrySandbox(
   const nNaOH = (naoh / 1000) * 0.1;
   const nWeak = (ch3cooh / 1000) * 0.1;
 
-  // Compute exact pH
-  let pH = 7.0;
-  const netStrong = nHCl - nNaOH;
+  // 1. Acid and base neutralize first, strong acid before weak acid
+  let strongLeft = nHCl;
+  let weakLeft = nWeak;
+  const useAcid = (n: number): number => {
+    const fromStrong = Math.min(strongLeft, n);
+    const fromWeak = Math.min(weakLeft, n - fromStrong);
+    strongLeft -= fromStrong;
+    weakLeft -= fromWeak;
+    return fromStrong + fromWeak;
+  };
+  const neutralizedMol = useAcid(nNaOH);
+  let baseLeft = nNaOH - neutralizedMol;
 
-  if (netStrong > 1e-9) {
-    // Excess strong acid HCl
-    const cH = netStrong / volL;
-    pH = -Math.log10(cH);
-  } else if (netStrong < -1e-9) {
-    // Excess strong base NaOH before weak acid neutralization
-    const nOH = -netStrong;
-    if (nWeak <= 1e-9) {
-      const cOH = nOH / volL;
-      pH = 14 + Math.log10(cOH);
-    } else if (nOH > nWeak + 1e-9) {
-      // Strong base exceeds weak acid
-      const cOH = (nOH - nWeak) / volL;
-      pH = 14 + Math.log10(cOH);
-    } else if (nWeak > nOH + 1e-9) {
-      // Buffer region: Henderson-Hasselbalch
-      pH = PKA_CH3COOH + Math.log10(nOH / (nWeak - nOH));
-    } else {
-      // Equivalence point of CH3COOH + NaOH -> CH3COONa (weakly basic)
-      const cSalt = nWeak / volL;
-      const kb = 1e-14 / KA_CH3COOH;
-      const cOH = Math.sqrt(kb * cSalt);
-      pH = 14 + Math.log10(cOH);
-    }
-  } else if (nWeak > 1e-9) {
-    // Pure weak acid CH3COOH in water: [H+] = (-Ka + sqrt(Ka^2 + 4*Ka*Ca)) / 2
-    const cA = nWeak / volL;
-    const cH = (-KA_CH3COOH + Math.sqrt(KA_CH3COOH * KA_CH3COOH + 4 * KA_CH3COOH * cA)) / 2;
-    pH = -Math.log10(cH);
-  } else {
-    pH = 7.0;
+  // 2. Remaining base precipitates the metal ions, Fe³⁺ before Cu²⁺
+  const nFe = (fecl3 / 1000) * 0.1;
+  const nCu = (cuso4 / 1000) * 0.1;
+  const nFeOH = Math.min(nFe, baseLeft / 3);
+  baseLeft -= 3 * nFeOH;
+  const nCuOH = Math.min(nCu, baseLeft / 2);
+  baseLeft -= 2 * nCuOH;
+
+  // 3. Remaining acid dissolves the chalk (100 g/mol, 2 H⁺ each)
+  const nChalk = caco3 / 100;
+  const nChalkUsed = useAcid(2 * nChalk) / 2;
+  const chalkLeft = nChalk - nChalkUsed;
+
+  // 4. pH of what is left
+  const EPS = 1e-9;
+  const acidConcentration = (ka: number, c: number): number => (-ka + Math.sqrt(ka * ka + 4 * ka * c)) / 2;
+  const nAcetate = nWeak - weakLeft;
+  let pH = 7.0;
+  if (strongLeft > EPS) {
+    pH = -Math.log10(strongLeft / volL);
+  } else if (baseLeft > EPS) {
+    pH = 14 + Math.log10(baseLeft / volL);
+  } else if (weakLeft > EPS) {
+    const pHWeak = -Math.log10(acidConcentration(KA_CH3COOH, weakLeft / volL));
+    // Buffer region: Henderson-Hasselbalch
+    pH = nAcetate > EPS ? Math.max(pHWeak, PKA_CH3COOH + Math.log10(nAcetate / weakLeft)) : pHWeak;
+  } else if (nFe - nFeOH > EPS) {
+    // Fe³⁺ and Cu²⁺ solutions are acidic by themselves
+    pH = -Math.log10(acidConcentration(6.3e-3, (nFe - nFeOH) / volL));
+  } else if (nCu - nCuOH > EPS) {
+    pH = -Math.log10(acidConcentration(1e-8, (nCu - nCuOH) / volL));
+  } else if (nAcetate > EPS && chalkLeft <= EPS) {
+    // Equivalence point of CH3COOH + NaOH -> CH3COONa (weakly basic)
+    pH = 14 + Math.log10(Math.sqrt((1e-14 / KA_CH3COOH) * (nAcetate / volL)));
   }
 
   pH = Number(Math.max(0.5, Math.min(13.5, pH)).toFixed(2));
@@ -461,8 +485,9 @@ export function solveChemistrySandbox(
   // Detect authentic Moroccan curriculum chemical reactions
   const reactions: ChemReaction[] = [];
   const precipitateColors: string[] = [];
+  const precipitateMmol: number[] = [];
 
-  if (cuso4 > 0 && naoh > 0) {
+  if (nCuOH > EPS) {
     reactions.push({
       id: 'cu-oh',
       kind: 'precipitate',
@@ -474,9 +499,10 @@ export function solveChemistrySandbox(
       precipitateColorHex: '#2563eb',
     });
     precipitateColors.push('#2563eb');
+    precipitateMmol.push(nCuOH * 1000);
   }
 
-  if (fecl3 > 0 && naoh > 0) {
+  if (nFeOH > EPS) {
     reactions.push({
       id: 'fe-oh',
       kind: 'precipitate',
@@ -488,9 +514,11 @@ export function solveChemistrySandbox(
       precipitateColorHex: '#b45309',
     });
     precipitateColors.push('#b45309');
+    precipitateMmol.push(nFeOH * 1000);
   }
 
-  if (agno3 > 0 && (nacl > 0 || hcl > 0 || fecl3 > 0)) {
+  const nAgCl = (Math.min(agno3, nacl + hcl + 3 * fecl3) / 1000) * 0.1;
+  if (nAgCl > EPS) {
     reactions.push({
       id: 'ag-cl',
       kind: 'precipitate',
@@ -502,9 +530,10 @@ export function solveChemistrySandbox(
       precipitateColorHex: '#f8fafc',
     });
     precipitateColors.push('#f8fafc');
+    precipitateMmol.push(nAgCl * 1000);
   }
 
-  const hasBubbles = caco3 > 0 && (hcl > 0 || ch3cooh > 0);
+  const hasBubbles = nChalkUsed > EPS;
   if (hasBubbles) {
     reactions.push({
       id: 'caco3-acid',
@@ -518,8 +547,7 @@ export function solveChemistrySandbox(
   }
 
   let deltaTempC = 0;
-  if ((hcl > 0 || ch3cooh > 0) && naoh > 0) {
-    const neutralizedMol = Math.min(nHCl + nWeak, nNaOH);
+  if (neutralizedMol > EPS) {
     // ΔH° ≈ -57 kJ/mol -> ΔT ≈ (57000 * n) / (4.18 * mass_g)
     deltaTempC = Number(Math.min(12, Math.max(0.4, (57000 * neutralizedMol) / (4.18 * Math.max(liquidVolumeMl, 10)))).toFixed(1));
     reactions.push({
@@ -543,11 +571,11 @@ export function solveChemistrySandbox(
     } else {
       solutionColorHex = '#2563eb'; // Blue (basic)
     }
-  } else if (fecl3 > 0 && cuso4 > 0) {
+  } else if (nFe - nFeOH > EPS && nCu - nCuOH > EPS) {
     solutionColorHex = '#65a30d';
-  } else if (fecl3 > 0) {
+  } else if (nFe - nFeOH > EPS) {
     solutionColorHex = '#f59e0b';
-  } else if (cuso4 > 0) {
+  } else if (nCu - nCuOH > EPS) {
     solutionColorHex = '#38bdf8';
   }
 
@@ -568,5 +596,9 @@ export function solveChemistrySandbox(
     hasBubbles,
     precipitateColors,
     deltaTempC,
+    gasMl: nChalkUsed * 24000,
+    neutralizedMmol: neutralizedMol * 1000,
+    precipitateMmol,
+    chalkLeftG: chalkLeft * 100,
   };
 }

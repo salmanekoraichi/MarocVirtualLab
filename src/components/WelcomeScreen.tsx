@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpenCheck,
-  Box,
   Check,
   GraduationCap,
   Languages,
@@ -15,6 +14,8 @@ import {
 } from 'lucide-react';
 import { Cycle, Lang } from '../types/lab';
 import { BrandLogo } from './BrandLogo';
+import { FreeLabShowcase } from './FreeLabShowcase';
+import type { SandboxDiscipline } from './FreeSandbox';
 import { PhysicsBackdrop } from './PhysicsBackdrop';
 
 export type UserRole = 'student' | 'teacher';
@@ -34,6 +35,7 @@ interface WelcomeScreenProps {
   onToggleTheme?: () => void;
   initialProfile?: StudentProfile | null;
   onStart: (profile: StudentProfile) => void;
+  onOpenFreeLab: (discipline: SandboxDiscipline) => void;
 }
 
 interface CycleColumn {
@@ -332,6 +334,7 @@ export function WelcomeScreen({
   onToggleTheme,
   initialProfile,
   onStart,
+  onOpenFreeLab,
 }: WelcomeScreenProps) {
   const isAr = lang === 'ar';
   const isLight = theme === 'light';
@@ -554,59 +557,7 @@ export function WelcomeScreen({
                 : '100 % du programme officiel marocain (165 / 165 cours), 144 Labs 3D interactifs, Annales 2BAC & 3AC corrigées et mode hors-ligne PWA — 100 % gratuit.'}
             </p>
 
-            {/* 3 Benefit Cards — Clean wrapping, zero truncation at ~750px */}
-            <div className="mt-4 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div
-                className="animate-fade-up card-lift flex items-start gap-2.5 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-2.5 text-start shadow-md shadow-slate-200/60 backdrop-blur-sm hover:border-sky-300 hover:shadow-lg dark:border-slate-800/90 dark:bg-[#0d1426]/85 dark:shadow-none dark:hover:border-sky-500/40"
-                style={{ animationDelay: '100ms' }}
-              >
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
-                  <Box className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold leading-snug text-slate-900 dark:text-white">
-                    {isAr ? '144 مختبراً 3D • PWA' : '144 Labs 3D • Offline PWA'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                    {isAr ? 'محاكاة فورية وتشتغل دون إنترنت' : 'Simulations 3D & accès hors-ligne'}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className="animate-fade-up card-lift flex items-start gap-2.5 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-2.5 text-start shadow-md shadow-slate-200/60 backdrop-blur-sm hover:border-emerald-300 hover:shadow-lg dark:border-slate-800/90 dark:bg-[#0d1426]/85 dark:shadow-none dark:hover:border-emerald-500/40"
-                style={{ animationDelay: '160ms' }}
-              >
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
-                  <BookOpenCheck className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold leading-snug text-slate-900 dark:text-white">
-                    {isAr ? '165 / 165 درساً رسمياً' : '165 / 165 Cours Officiels'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                    {isAr ? '100% المنهاج المغربي FR/AR' : '100 % Programme Maroc FR/AR'}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className="animate-fade-up card-lift flex items-start gap-2.5 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-2.5 text-start shadow-md shadow-slate-200/60 backdrop-blur-sm hover:border-indigo-300 hover:shadow-lg dark:border-slate-800/90 dark:bg-[#0d1426]/85 dark:shadow-none dark:hover:border-indigo-500/40"
-                style={{ animationDelay: '220ms' }}
-              >
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
-                  <GraduationCap className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold leading-snug text-slate-900 dark:text-white">
-                    {isAr ? 'امتحانات 2BAC و3AC' : 'Annales 2BAC & 3AC'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                    {isAr ? 'مصححة + فضاء الأستاذ وجذاذات' : 'Corrigées + Espace Prof & PDF'}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <FreeLabShowcase lang={lang} onOpen={onOpenFreeLab} className="mt-5" />
           </div>
 
           {/* Right / End Column: 3D Orbital Atom & Physics Showcase Card */}

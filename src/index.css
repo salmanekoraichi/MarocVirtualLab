@@ -325,6 +325,20 @@ input[type='range'].lab-slider::-moz-range-thumb {
   animation: fieldDash 2.6s linear infinite;
 }
 
+/* Electrons turning slowly around the nucleus; hovering stops them so they can be counted */
+.atom-shell-spin {
+  animation: atomShellSpin 40s linear infinite;
+  transform-origin: 160px 160px;
+}
+.atom-diagram:hover .atom-shell-spin {
+  animation-play-state: paused;
+}
+@keyframes atomShellSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Animated tactile CTA button with subtle shine sweep */
 .btn-shimmer {
   position: relative;
@@ -370,7 +384,8 @@ input[type='range'].lab-slider::-moz-range-thumb {
   .animate-orbit-3d-c,
   .animate-pendulum-swing,
   .animate-nucleus-pulse,
-  .animate-field-dash {
+  .animate-field-dash,
+  .atom-shell-spin {
     animation: none !important;
   }
 }

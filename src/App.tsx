@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Atom,
   BookOpen,
   BookOpenCheck,
   Calculator,
@@ -15,8 +14,8 @@ import {
   Globe2,
   GraduationCap,
   Languages,
-  Layers,
   Maximize2,
+  Menu,
   MessageCircle,
   Minimize2,
   Moon,
@@ -30,7 +29,6 @@ import {
   Sun,
   Target,
   Timer,
-  Trophy,
   Volume2,
   VolumeX,
   Wrench,
@@ -47,6 +45,10 @@ import {
 import { LabDefinition, LabMode, Lang } from './types/lab';
 import type { StudentProfile, UserRole } from './components/WelcomeScreen';
 import { BrandLogo } from './components/BrandLogo';
+import type { SandboxDiscipline } from './components/FreeSandbox';
+import { HeaderIconButton } from './components/HeaderIconButton';
+import { InspectorSheet, useSmallScreen } from './components/InspectorSheet';
+import { ToolsMenu } from './components/ToolsMenu';
 import type { CoachToastMessage, LabObjectivePlan } from './data/pedagogicalCoach';
 import { isSoundEnabled, playClick, playSuccess, playVictory, setSoundEnabled } from './utils/soundFx';
 
@@ -54,6 +56,7 @@ import { isSoundEnabled, playClick, playSuccess, playVictory, setSoundEnabled } 
 const CoachingToast = lazy(() => import('./components/CoachingToast').then((m) => ({ default: m.CoachingToast })));
 const VirtualMeasureOverlay = lazy(() => import('./components/VirtualMeasureOverlay').then((m) => ({ default: m.VirtualMeasureOverlay })));
 const ChartPanel = lazy(() => import('./components/ChartPanel').then((m) => ({ default: m.ChartPanel })));
+const FreeSandbox = lazy(() => import('./components/FreeSandbox').then((m) => ({ default: m.FreeSandbox })));
 const WelcomeScreen = lazy(() => import('./components/WelcomeScreen').then((m) => ({ default: m.WelcomeScreen })));
 const ClassCoursesView = lazy(() => import('./components/ClassCoursesView').then((m) => ({ default: m.ClassCoursesView })));
 const CurriculumOverview = lazy(() => import('./components/CurriculumOverview').then((m) => ({ default: m.CurriculumOverview })));
@@ -84,7 +87,7 @@ const VALID_LEVELS = new Set([
   'TC', '1BAC', '2BAC',
 ]);
 
-type AppScreen = 'welcome' | 'courses' | 'lab' | 'overview';
+type AppScreen = 'welcome' | 'courses' | 'lab' | 'overview' | 'freelab';
 type InspectorTab = 'manipulate' | 'course' | 'notebook';
 type AppTheme = 'light' | 'dark';
 
@@ -99,7 +102,15 @@ type ParsedRoute =
   | { screen: 'welcome'; invalid?: true }
   | { screen: 'courses'; level: string }
   | ({ screen: 'lab' } & PendingLabRoute)
-  | { screen: 'overview' };
+  | { screen: 'overview' }
+  | { screen: 'freelab'; discipline: SandboxDiscipline };
+
+/** /labo-libre/<slug> */
+const FREE_LAB_SLUGS: Record<SandboxDiscipline, string> = {
+  electricity: 'electricite',
+  optics: 'optique',
+  chemistry: 'chimie',
+};
 
 function safeDecode(s: string): string {
   try {
@@ -130,6 +141,11 @@ function parseBrowserRoute(pathname: string, search: string): ParsedRoute {
   }
   if (lower === '/programme' || lower === '/officiel') {
     return { screen: 'overview' };
+  }
+  if (lower === '/labo-libre' || lower.startsWith('/labo-libre/')) {
+    const slug = lower.split('/')[2];
+    const match = (Object.keys(FREE_LAB_SLUGS) as SandboxDiscipline[]).find((d) => FREE_LAB_SLUGS[d] === slug);
+    return { screen: 'freelab', discipline: match ?? 'electricity' };
   }
   if (lower.startsWith('/cours/')) {
     const rawLevel = safeDecode(trimmed.slice('/cours/'.length).split('/')[0] || '');
@@ -345,7 +361,14 @@ export default function App() {
   const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
 
   const [screen, setScreen] = useState<AppScreen>(initialRoute.screen);
+  const [freeLab, setFreeLab] = useState<SandboxDiscipline>(
+    initialRoute.screen === 'freelab' ? initialRoute.discipline : 'electricity'
+  );
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('manipulate');
+  // Phones: the inspector is a bottom sheet, closed at first to leave room for the simulation
+  const smallScreen = useSmallScreen();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const shownInspectorTab = smallScreen && !sheetOpen ? null : inspectorTab;
 
   const [labMode, setLabMode] = useState<LabMode>(
     initialRoute.screen === 'lab' ? initialRoute.mode : 'lab'
@@ -354,6 +377,7 @@ export default function App() {
   const [showExamModal, setShowExamModal] = useState(false);
   const [bacAnnalesTrack, setBacAnnalesTrack] = useState<'2BAC' | '1BAC' | 'TC' | '3AC' | null>(null);
   const [showFormulaire, setShowFormulaire] = useState(false);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [showPeriodicModal, setShowPeriodicModal] = useState(false);
   const [showFlashcardsModal, setShowFlashcardsModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
@@ -612,6 +636,7 @@ export default function App() {
       setParams(opts?.sharedParams ? { ...baseParams, ...opts.sharedParams } : baseParams);
       setHideResults(Boolean(opts?.hide));
       setInspectorTab('manipulate');
+      setSheetOpen(false);
       setPlaying(true);
       setSimTime(0);
       setResetSignal((n) => n + 1);
@@ -673,6 +698,11 @@ export default function App() {
         setPendingLabRoute(null);
         setHideResults(false);
         setScreen('overview');
+      } else if (route.screen === 'freelab') {
+        setPendingLabRoute(null);
+        setHideResults(false);
+        setFreeLab(route.discipline);
+        setScreen('freelab');
       } else if (route.screen === 'courses') {
         setPendingLabRoute(null);
         setHideResults(false);
@@ -707,6 +737,17 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  const openFreeLab = (discipline: SandboxDiscipline) => {
+    playClick();
+    setPendingLabRoute(null);
+    setHideResults(false);
+    setProjectorMode(false);
+    setFreeLab(discipline);
+    setScreen('freelab');
+    // Switching bench inside the page should not add a step to the Back button
+    pushBrowserUrl(`/labo-libre/${FREE_LAB_SLUGS[discipline]}`, screen === 'freelab');
+  };
 
   const handleStartFromWelcome = (nextProfile: StudentProfile) => {
     saveProfile(nextProfile);
@@ -1003,6 +1044,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           initialProfile={profile}
           onStart={handleStartFromWelcome}
+          onOpenFreeLab={openFreeLab}
         />
       </Suspense>
     );
@@ -1015,6 +1057,19 @@ export default function App() {
     rose: 'text-rose-600 dark:text-rose-400',
   };
 
+  const selectInspectorTab = (tab: InspectorTab) => {
+    // Tapping the tab already shown closes the sheet again
+    setSheetOpen(shownInspectorTab !== tab);
+    setInspectorTab(tab);
+  };
+
+  const goToCourses = () => {
+    setPendingLabRoute(null);
+    setProjectorMode(false);
+    setScreen('courses');
+    pushBrowserUrl(`/cours/${currentLevel.toLowerCase()}`);
+  };
+
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
@@ -1022,21 +1077,21 @@ export default function App() {
     >
       {/* Clean, Minimal Top Header */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 shadow-sm shadow-slate-200/50 backdrop-blur dark:border-slate-800/80 dark:bg-[#0d1426] dark:shadow-none">
-        <div className="flex items-center gap-3">
-          {screen === 'lab' || screen === 'overview' ? (
-            <button
-              onClick={() => {
-                setPendingLabRoute(null);
-                setProjectorMode(false);
-                setScreen('courses');
-                pushBrowserUrl(`/cours/${currentLevel.toLowerCase()}`);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:border-sky-500/60 dark:hover:bg-slate-800 dark:hover:text-sky-300"
-            >
-              <ArrowLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
-              <span>{isAr ? `دروس ${currentLevel}` : `Mes cours (${currentLevel})`}</span>
-            </button>
-          ) : null}
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              setShowToolsMenu(true);
+            }}
+            aria-haspopup="dialog"
+            aria-expanded={showToolsMenu}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:border-sky-500/60 dark:hover:text-sky-300"
+            title={isAr ? 'قائمة الأدوات' : 'Menu des outils'}
+            aria-label={isAr ? 'قائمة الأدوات' : 'Menu des outils'}
+          >
+            <Menu className="h-5 w-5" />
+          </button>
 
           <button
             onClick={() => {
@@ -1044,111 +1099,44 @@ export default function App() {
               setScreen('welcome');
               pushBrowserUrl('/');
             }}
-            className="flex items-center gap-2 text-start transition hover:opacity-90"
-            title={isAr ? 'العودة إلى الصفحة الرئيسية' : 'Retour à l’accueil'}
+            className="shrink-0 rounded-xl transition hover:opacity-90"
+            title={isAr ? 'المختبر الافتراضي 3D — الصفحة الرئيسية' : 'Maroc VirtualLab 3D — Accueil'}
+            aria-label={isAr ? 'المختبر الافتراضي 3D — الصفحة الرئيسية' : 'Maroc VirtualLab 3D — Accueil'}
           >
-            <BrandLogo size={32} className="shrink-0" />
-            <div className="hidden sm:block">
-              <div className="text-sm font-bold leading-tight text-slate-900 dark:text-white">
-                {isAr ? 'المختبر الافتراضي 3D' : 'Maroc VirtualLab 3D'}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                {isAr ? 'البرنامج الرسمي المغربي' : 'Programme Officiel Marocain'}
-              </div>
-            </div>
+            <BrandLogo size={36} className="shrink-0" />
           </button>
+
+          {screen !== 'courses' ? (
+            <button
+              onClick={goToCourses}
+              className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 sm:inline-flex sm:px-3 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:border-sky-500/60 dark:hover:bg-slate-800 dark:hover:text-sky-300"
+            >
+              <ArrowLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+              <span>{isAr ? `دروس ${currentLevel}` : `Mes cours (${currentLevel})`}</span>
+            </button>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Global Quick Search (Ctrl+K) */}
-          <button
-            onClick={() => {
-              playClick();
-              setShowSearchModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100/80 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-300 dark:hover:border-sky-500/60 dark:hover:bg-slate-800"
-            title={isAr ? 'بحث سريع في جميع الدروس (Ctrl+K)' : 'Recherche rapide (Ctrl+K)'}
-          >
-            <Search className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-            <span className="hidden lg:inline">{isAr ? 'بحث' : 'Rechercher'}</span>
-            <kbd className="hidden rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-500 xl:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400">
-              Ctrl K
-            </kbd>
-          </button>
+        {/* Global Quick Search (Ctrl+K): centred bar on wide screens, icon next to the others below */}
+        <button
+          onClick={() => {
+            playClick();
+            setShowSearchModal(true);
+          }}
+          className="inline-flex h-9 w-9 min-w-9 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-100/80 text-xs font-medium text-slate-600 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 lg:w-56 lg:justify-start lg:px-3 xl:w-96 2xl:w-[30rem] dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-300 dark:hover:border-sky-500/60 dark:hover:bg-slate-800"
+          title={isAr ? 'بحث سريع في جميع الدروس (Ctrl+K)' : 'Recherche rapide (Ctrl+K)'}
+          aria-label={isAr ? 'بحث سريع في جميع الدروس' : 'Recherche rapide'}
+        >
+          <Search className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+          <span className="hidden truncate lg:inline">
+            {isAr ? 'ابحث عن درس أو تجربة…' : 'Rechercher un cours ou un TP…'}
+          </span>
+          <kbd className="ms-auto hidden shrink-0 rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[10px] text-slate-500 xl:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400">
+            Ctrl K
+          </kbd>
+        </button>
 
-          {/* Tableau Périodique, Masse Molaire & Convertisseur SI (v3.0) */}
-          <button
-            onClick={() => {
-              playClick();
-              setShowPeriodicModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/85 px-2.5 py-1.5 text-xs font-semibold text-teal-700 transition hover:border-teal-400 hover:bg-teal-100 active:scale-95 dark:border-teal-500/35 dark:bg-teal-500/15 dark:text-teal-200 dark:hover:border-teal-400/60 dark:hover:bg-teal-500/25"
-            title={isAr ? 'الجدول الدوري، الكتلة المولية ومحوّل الوحدات SI' : 'Tableau Périodique, Masse Molaire & Convertisseur SI'}
-          >
-            <Atom className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" />
-            <span className="hidden 2xl:inline">{isAr ? 'الجدول الدوري' : 'Périodique / SI'}</span>
-          </button>
-
-          {/* Flashcards Révision Active (v3.0) */}
-          <button
-            onClick={() => {
-              playClick();
-              setShowFlashcardsModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200/90 bg-rose-50/85 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:border-rose-400 hover:bg-rose-100 active:scale-95 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:border-rose-400/60 dark:hover:bg-rose-500/25"
-            title={isAr ? 'بطاقات المراجعة الذكية (60 بطاقة 1AC–2BAC)' : 'Flashcards Révision Active (60 cartes 1AC–2BAC)'}
-          >
-            <Layers className="h-3.5 w-3.5 text-rose-600 dark:text-rose-300" />
-            <span className="hidden 2xl:inline">{isAr ? 'بطاقات المراجعة' : 'Flashcards'}</span>
-          </button>
-
-          {/* Formulaire SI & Glossaire BIOF FR↔AR (v2.2) */}
-          <button
-            onClick={() => {
-              playClick();
-              setShowFormulaire(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200/90 bg-sky-50/85 px-2.5 py-1.5 text-xs font-semibold text-sky-700 transition hover:border-sky-400 hover:bg-sky-100 active:scale-95 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:border-sky-400/60 dark:hover:bg-sky-500/25"
-            title={isAr ? 'استمارة القوانين والمعجم الثنائي BIOF' : 'Formulaire SI & Glossaire BIOF (FR ↔ AR)'}
-          >
-            <ClipboardList className="h-3.5 w-3.5 text-sky-600 dark:text-sky-300" />
-            <span className="hidden xl:inline">{isAr ? 'القوانين والمعجم' : 'Formulaire BIOF'}</span>
-          </button>
-
-          {/* Annales Officiels Maroc : 2BAC, 1BAC, TC & 3AC (38 examens) */}
-          <button
-            onClick={() => {
-              playClick();
-              setBacAnnalesTrack(
-                currentLevel === '3AC'
-                  ? '3AC'
-                  : currentLevel === 'TC'
-                    ? 'TC'
-                    : currentLevel === '1BAC'
-                      ? '1BAC'
-                      : '2BAC'
-              );
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200/90 bg-violet-50/85 px-2.5 py-1.5 text-xs font-semibold text-violet-700 transition hover:border-violet-400 hover:bg-violet-100 active:scale-95 dark:border-violet-500/35 dark:bg-violet-500/15 dark:text-violet-200 dark:hover:border-violet-400/60 dark:hover:bg-violet-500/25"
-            title={isAr ? 'حوليات الامتحانات: 2BAC و 1BAC و TC و 3AC (38 امتحاناً)' : 'Annales Officiels : 2BAC, 1BAC, TC & 3AC (38 examens)'}
-          >
-            <BookOpen className="h-3.5 w-3.5 text-violet-600 dark:text-violet-300" />
-            <span className="hidden lg:inline">{isAr ? 'الحوليات (38)' : 'Annales'}</span>
-          </button>
-
-          {/* Student Progress & Certificate ("Mon Parcours") */}
-          <button
-            onClick={() => {
-              playClick();
-              setShowProgressModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100/80 px-2 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-amber-400 hover:bg-amber-50 hover:text-amber-700 dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:border-amber-500/50 dark:hover:bg-slate-800"
-            title={isAr ? 'مساري العلمي والشهادة' : 'Mon Parcours & Attestation'}
-          >
-            <Trophy className="h-3.5 w-3.5 text-amber-500" />
-            <span className="hidden font-mono text-[11px] xl:inline">{completedIds.length}/{totalLabsCount}</span>
-          </button>
-
+        <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2 lg:flex-1">
           {/* Mobile compact Role Toggle (< md) */}
           <button
             onClick={() => toggleRole(role === 'teacher' ? 'student' : 'teacher')}
@@ -1188,86 +1176,63 @@ export default function App() {
             </button>
           </div>
 
+          {/* Icon-only actions: the name is in the tooltip / aria-label */}
           {screen === 'lab' && (
-            <button
+            <HeaderIconButton
+              label={isAr ? 'آلة حاسبة علمية SI' : 'Calculatrice SI'}
+              pressed={showCalc}
               onClick={() => setShowCalc((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                showCalc
-                  ? 'border-amber-400 bg-amber-100 text-amber-800 dark:border-amber-500/60 dark:bg-amber-500/20 dark:text-amber-200'
-                  : 'border-slate-200 bg-slate-100/80 text-slate-700 hover:bg-slate-200/70 dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:bg-slate-800'
-              }`}
-              title={isAr ? 'آلة حاسبة علمية SI' : 'Calculatrice SI'}
             >
-              <Calculator className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-              <span className="hidden lg:inline">{isAr ? 'حاسبة' : 'Calc SI'}</span>
-            </button>
+              <Calculator className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            </HeaderIconButton>
           )}
 
-          {/* Sound Effects Mute / Unmute Toggle */}
-          <button
+          {/* Sound & share move into the tools menu on phones */}
+          <HeaderIconButton
+            className="hidden sm:inline-flex"
+            label={soundOn ? (isAr ? 'كتم الصوت' : 'Couper les sons') : isAr ? 'تفعيل الصوت' : 'Activer les sons'}
             onClick={toggleSound}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition active:scale-95 ${
-              soundOn
-                ? 'border-slate-200 bg-slate-100/80 text-slate-700 hover:border-emerald-400/70 hover:bg-emerald-50 hover:text-emerald-700 dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-emerald-300'
-                : 'border-slate-200 bg-slate-100/40 text-slate-400 hover:bg-slate-200/70 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-500'
-            }`}
-            title={soundOn ? (isAr ? 'كتم الصوت' : 'Couper les sons') : isAr ? 'تفعيل الصوت' : 'Activer les sons'}
-            aria-label={soundOn ? (isAr ? 'كتم الصوت' : 'Couper les sons') : isAr ? 'تفعيل الصوت' : 'Activer les sons'}
           >
-            {soundOn ? <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <VolumeX className="h-3.5 w-3.5" />}
-          </button>
+            {soundOn ? (
+              <Volume2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <VolumeX className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+            )}
+          </HeaderIconButton>
 
-          {/* 1-Click Share Button */}
-          <button
+          <HeaderIconButton
+            className="hidden sm:inline-flex"
+            label={isAr ? 'مشاركة المختبر الافتراضي' : 'Partager Maroc VirtualLab 3D'}
             onClick={handleSharePlatform}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-100 active:scale-95 dark:border-emerald-500/35 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:border-emerald-400/60 dark:hover:bg-emerald-500/20"
-            title={isAr ? 'مشاركة المختبر الافتراضي' : 'Partager Maroc VirtualLab 3D'}
-            aria-label={isAr ? 'مشاركة' : 'Partager'}
           >
-            <Share2 className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{isAr ? 'مشاركة' : 'Partager'}</span>
-          </button>
+            <Share2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </HeaderIconButton>
 
-          {/* Animated Light / Dark Theme Toggle */}
-          <button
+          <HeaderIconButton
+            label={
+              theme === 'dark'
+                ? isAr
+                  ? 'التبديل إلى الوضع النهاري'
+                  : 'Passer au mode clair'
+                : isAr
+                  ? 'التبديل إلى الوضع الليلي'
+                  : 'Passer au mode sombre'
+            }
             onClick={toggleTheme}
-            className="group inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100/80 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-all duration-200 hover:border-amber-400/70 hover:bg-amber-50 hover:text-amber-700 active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:border-amber-400/60 dark:hover:bg-slate-800 dark:hover:text-amber-300"
-            title={
-              theme === 'dark'
-                ? isAr
-                  ? 'التبديل إلى الوضع النهاري'
-                  : 'Passer au mode clair'
-                : isAr
-                  ? 'التبديل إلى الوضع الليلي'
-                  : 'Passer au mode sombre'
-            }
-            aria-label={
-              theme === 'dark'
-                ? isAr
-                  ? 'التبديل إلى الوضع النهاري'
-                  : 'Passer au mode clair'
-                : isAr
-                  ? 'التبديل إلى الوضع الليلي'
-                  : 'Passer au mode sombre'
-            }
           >
             {theme === 'dark' ? (
-              <Sun className="h-3.5 w-3.5 text-amber-400 transition-transform duration-300 group-hover:rotate-45" />
+              <Sun className="h-4 w-4 text-amber-400" />
             ) : (
-              <Moon className="h-3.5 w-3.5 text-indigo-600 transition-transform duration-300 group-hover:-rotate-12" />
+              <Moon className="h-4 w-4 text-indigo-600" />
             )}
-            <span className="hidden xl:inline">
-              {theme === 'dark' ? (isAr ? 'نهاري' : 'Clair') : isAr ? 'ليلي' : 'Sombre'}
-            </span>
-          </button>
+          </HeaderIconButton>
 
-          <button
+          <HeaderIconButton
+            label={isAr ? 'Passer en français' : 'التبديل إلى العربية (Arabe)'}
             onClick={() => setLang((l) => (l === 'fr' ? 'ar' : 'fr'))}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700/80 dark:bg-slate-800/40 dark:text-slate-100 dark:hover:border-sky-500/50 dark:hover:bg-slate-800"
           >
-            <Languages className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-            {isAr ? 'FR' : 'العربية'}
-          </button>
+            <Languages className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+          </HeaderIconButton>
         </div>
       </header>
 
@@ -1293,25 +1258,22 @@ export default function App() {
                 playClick();
                 setShowExamModal(true);
               }}
-              onOpenBacAnnales={(track) => {
-                playClick();
-                setBacAnnalesTrack(
-                  track ??
-                    (currentLevel === '3AC'
-                      ? '3AC'
-                      : currentLevel === 'TC'
-                        ? 'TC'
-                        : currentLevel === '1BAC'
-                          ? '1BAC'
-                          : '2BAC')
-                );
-              }}
-              onOpenFlashcards={() => {
-                playClick();
-                setShowFlashcardsModal(true);
-              }}
+              onOpenFreeLab={openFreeLab}
             />
           </Suspense>
+        )}
+
+        {screen === 'freelab' && (
+          <div className="flex h-full flex-col">
+            <Suspense fallback={<PageLoader lang={lang} />}>
+              <FreeSandbox
+                lang={lang}
+                discipline={freeLab}
+                onDisciplineChange={openFreeLab}
+                isTeacher={role === 'teacher'}
+              />
+            </Suspense>
+          </div>
         )}
 
         {screen === 'overview' && (
@@ -1337,7 +1299,7 @@ export default function App() {
         {screen === 'lab' && activeLab && pedagogy && computed && !pendingLabRoute && (
           <div className="flex h-full flex-col md:flex-row">
             {/* Spacious 3D Viewport (~65–72% width even on scaled laptops!) */}
-            <div className="relative flex min-h-[300px] min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:min-h-[300px]">
               {/* Clean Lab Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 py-2 dark:border-slate-800/80 dark:bg-[#0f172a]/90">
                 <div className="min-w-0">
@@ -1570,57 +1532,61 @@ export default function App() {
                   </Suspense>
                 )}
 
-                <div className="pointer-events-none absolute bottom-2.5 end-3 rounded-lg bg-white/85 px-2.5 py-1 text-[10px] font-medium text-slate-600 shadow-sm backdrop-blur dark:bg-[#0b1020]/75 dark:text-slate-400 dark:shadow-none">
-                  {isAr ? 'اسحب للدوران • عجلة الفأرة للتكبير' : 'Glisser : orbite • Molette : zoom'}
-                </div>
+                {labMode !== 'build' && (
+                  <div className="pointer-events-none absolute bottom-2.5 end-3 rounded-lg bg-white/85 px-2.5 py-1 text-[10px] font-medium text-slate-600 shadow-sm backdrop-blur dark:bg-[#0b1020]/75 dark:text-slate-400 dark:shadow-none">
+                    {isAr ? 'اسحب للدوران • عجلة الفأرة للتكبير' : 'Glisser : orbite • Molette : zoom'}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Clean, Decluttered 3-Tab Right Inspector Panel */}
-            <aside
-              className={`flex max-h-[48vh] w-full min-w-0 shrink-0 flex-col border-t border-slate-200 bg-slate-50 md:max-h-none md:border-s md:border-t-0 dark:border-slate-800/80 dark:bg-[#11182c] ${
-                projectorMode ? 'md:w-[360px] lg:w-[400px]' : 'md:w-[335px] lg:w-[375px] xl:w-[400px]'
-              }`}
+            <InspectorSheet
+              lang={lang}
+              open={sheetOpen}
+              onOpenChange={setSheetOpen}
+              className={projectorMode ? 'md:w-[360px] lg:w-[400px]' : 'md:w-[335px] lg:w-[375px] xl:w-[400px]'}
+              tabs={
+                <div className="grid shrink-0 grid-cols-3 gap-1 px-1.5 pb-1.5 text-xs font-semibold md:pt-1.5">
+                  <button
+                    onClick={() => selectInspectorTab('manipulate')}
+                    aria-pressed={shownInspectorTab === 'manipulate'}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                      shownInspectorTab === 'manipulate'
+                        ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-transparent dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Sliders className="h-3.5 w-3.5" />
+                    {isAr ? 'المناولة' : 'Manipuler'}
+                  </button>
+                  <button
+                    onClick={() => selectInspectorTab('course')}
+                    aria-pressed={shownInspectorTab === 'course'}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                      shownInspectorTab === 'course'
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-transparent dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    {isAr ? 'الدرس' : 'Cours'}
+                  </button>
+                  <button
+                    onClick={() => selectInspectorTab('notebook')}
+                    aria-pressed={shownInspectorTab === 'notebook'}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                      shownInspectorTab === 'notebook'
+                        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-transparent dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <ClipboardList className="h-3.5 w-3.5" />
+                    {role === 'teacher' ? (isAr ? 'الأستاذ' : 'Prof & TP') : isAr ? 'الدفتر' : 'Cahier TP'}
+                  </button>
+                </div>
+              }
             >
-              {/* 3 Clean Tabs */}
-              <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-slate-200 bg-white p-1.5 text-xs font-semibold dark:border-slate-800/80 dark:bg-[#0d1426]">
-                <button
-                  onClick={() => setInspectorTab('manipulate')}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
-                    inspectorTab === 'manipulate'
-                      ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-transparent dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Sliders className="h-3.5 w-3.5" />
-                  {isAr ? 'المناولة' : 'Manipuler'}
-                </button>
-                <button
-                  onClick={() => setInspectorTab('course')}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
-                    inspectorTab === 'course'
-                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-transparent dark:hover:text-slate-200'
-                  }`}
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  {isAr ? 'الدرس' : 'Cours'}
-                </button>
-                <button
-                  onClick={() => setInspectorTab('notebook')}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
-                    inspectorTab === 'notebook'
-                      ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-transparent dark:hover:text-slate-200'
-                  }`}
-                >
-                  <ClipboardList className="h-3.5 w-3.5" />
-                  {role === 'teacher' ? (isAr ? 'الأستاذ' : 'Prof & TP') : isAr ? 'الدفتر' : 'Cahier TP'}
-                </button>
-              </div>
-
-              {/* Tab Content */}
-              <div className="flex-1 space-y-3.5 overflow-y-auto overflow-x-hidden p-4">
                 {inspectorTab === 'manipulate' && (
                   <>
                     {/* Guided Pedagogical Objective Card (Mode Labo) */}
@@ -1875,11 +1841,49 @@ export default function App() {
                     </Suspense>
                   </div>
                 )}
-              </div>
-            </aside>
+            </InspectorSheet>
           </div>
         )}
       </main>
+
+      {showToolsMenu && (
+        <ToolsMenu
+          lang={lang}
+          completedCount={completedIds.length}
+          totalCount={totalLabsCount}
+          soundOn={soundOn}
+          onClose={() => setShowToolsMenu(false)}
+          coursesLabel={isAr ? `دروس ${currentLevel}` : `Mes cours (${currentLevel})`}
+          onBackToCourses={screen !== 'courses' ? goToCourses : undefined}
+          onOpenFreeLab={() => openFreeLab(freeLab)}
+          onOpenPeriodic={() => {
+            playClick();
+            setShowPeriodicModal(true);
+          }}
+          onOpenFlashcards={() => {
+            playClick();
+            setShowFlashcardsModal(true);
+          }}
+          onOpenFormulaire={() => {
+            playClick();
+            setShowFormulaire(true);
+          }}
+          onOpenAnnales={() => {
+            playClick();
+            setBacAnnalesTrack(
+              currentLevel === '3AC' || currentLevel === 'TC' || currentLevel === '1BAC'
+                ? currentLevel
+                : '2BAC'
+            );
+          }}
+          onOpenProgress={() => {
+            playClick();
+            setShowProgressModal(true);
+          }}
+          onToggleSound={toggleSound}
+          onShare={handleSharePlatform}
+        />
+      )}
 
       {showCourseModal && activeLab && pedagogy && (
         <div className="light-adaptive-panel contents">

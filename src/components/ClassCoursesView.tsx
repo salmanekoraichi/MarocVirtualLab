@@ -20,6 +20,8 @@ import { LAB_METADATA_INDEX, type LabMetadataEntry } from '../data/labMetadataIn
 import { loadLabDefinitionById } from '../labs/lazyLoaders';
 import type { Domain, LabDefinition, LabMode, Lang } from '../types/lab';
 import { DomainFilter } from './DomainFilter';
+import { FreeLabShowcase } from './FreeLabShowcase';
+import type { SandboxDiscipline } from './FreeSandbox';
 import { PhysicsBackdrop } from './PhysicsBackdrop';
 
 export interface ClassCoursesViewProps {
@@ -34,9 +36,14 @@ export interface ClassCoursesViewProps {
   onLaunchLab: (lab: LabDefinition, initialMode?: LabMode) => void;
   onOpenFullIndex: () => void;
   onStartExam?: () => void;
-  onOpenBacAnnales?: (track?: '2BAC' | '1BAC' | 'TC' | '3AC') => void;
-  onOpenFlashcards?: () => void;
+  onOpenFreeLab: (discipline: SandboxDiscipline) => void;
 }
+
+const FREE_LAB_DOMAINS: [SandboxDiscipline, Domain][] = [
+  ['electricity', 'Électricité'],
+  ['optics', 'Optique'],
+  ['chemistry', 'Chimie'],
+];
 
 type SemesterFilter = 'all' | 'S1' | 'S2';
 
@@ -110,8 +117,7 @@ export function ClassCoursesView({
   onLaunchLab,
   onOpenFullIndex,
   onStartExam,
-  onOpenBacAnnales,
-  onOpenFlashcards,
+  onOpenFreeLab,
 }: ClassCoursesViewProps) {
   const isAr = lang === 'ar';
   const [semester, setSemester] = useState<SemesterFilter>('all');
@@ -152,6 +158,16 @@ export function ClassCoursesView({
     () => selectedDomains.filter((d) => availableDomains.includes(d)),
     [selectedDomains, availableDomains]
   );
+
+  // "S1", "S2" or "S1 + S2" for each free lab whose subject this class studies
+  const freeLabProgramme = useMemo(() => {
+    const programme: Partial<Record<SandboxDiscipline, string>> = {};
+    for (const [discipline, domain] of FREE_LAB_DOMAINS) {
+      const semesters = new Set(classCourses.filter((c) => c.domain === domain).map((c) => c.semester));
+      if (semesters.size > 0) programme[discipline] = [...semesters].sort().join(' + ');
+    }
+    return programme;
+  }, [classCourses]);
 
   const semesterCounts = useMemo(() => {
     const taggedCourses = filterByDomains(classCourses, activeDomains);
@@ -258,30 +274,13 @@ export function ClassCoursesView({
                       : 'Mes Cours'}
                   {studentName ? ` • ${studentName}` : ''}
                 </span>
-                {role === 'teacher' ? (
-                  <>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-indigo-300/80 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      {isAr
-                        ? 'وضع الأستاذ • جميع التجارب مفعّلة'
-                        : 'Mode Enseignant • Tous les TP actifs'}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                      <Sparkles className="h-3 w-3 shrink-0" />
-                      {isAr
-                        ? `${classCourses.length} / ${classCourses.length} درس جاهز للعرض`
-                        : `${classCourses.length} / ${classCourses.length} cours prêts (3D)`}
-                    </span>
-                  </>
-                ) : (
-                  classLabStats.totalLabs > 0 && (
+                {role === 'student' && classLabStats.totalLabs > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                       <Sparkles className="h-3 w-3 shrink-0" />
                       {isAr
                         ? `${classLabStats.completedLabs} / ${classLabStats.totalLabs} محاكاة منجزة`
                         : `${classLabStats.completedLabs} / ${classLabStats.totalLabs} TP 3D réussis`}
                     </span>
-                  )
                 )}
               </div>
 
@@ -303,52 +302,6 @@ export function ClassCoursesView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {onOpenBacAnnales && (level === '2BAC' || level === '1BAC' || level === 'TC' || level === '3AC') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenBacAnnales(
-                      level === '3AC'
-                        ? '3AC'
-                        : level === 'TC'
-                          ? 'TC'
-                          : level === '1BAC'
-                            ? '1BAC'
-                            : '2BAC'
-                    )
-                  }
-                  className="btn-shimmer inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-violet-600/25 transition hover:from-violet-500 hover:to-indigo-500"
-                >
-                  <GraduationCap className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {level === '3AC'
-                      ? isAr
-                        ? 'حوليات الجهوي 3AC'
-                        : 'Annales Régional 3AC'
-                      : level === 'TC'
-                        ? isAr
-                          ? 'فروض وحوليات TC'
-                          : 'Annales & DS TC'
-                        : level === '1BAC'
-                          ? isAr
-                            ? 'فروض وحوليات 1BAC'
-                            : 'Annales & DS 1BAC'
-                          : isAr
-                            ? 'حوليات الوطني 2BAC'
-                            : 'Annales Bac National'}
-                  </span>
-                </button>
-              )}
-              {onOpenFlashcards && ['1AC', '2AC', '3AC', 'TC', '1BAC', '2BAC'].includes(level) && (
-                <button
-                  type="button"
-                  onClick={onOpenFlashcards}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-rose-200/90 bg-rose-50/90 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-sm transition hover:border-rose-400 hover:bg-rose-100 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:border-rose-400/60 dark:hover:bg-rose-500/25"
-                >
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                  <span>{isAr ? 'بطاقات المراجعة' : 'Flashcards'}</span>
-                </button>
-              )}
               {onStartExam && (
                 <button
                   type="button"
@@ -424,6 +377,8 @@ export function ClassCoursesView({
             )}
           </div>
         </section>
+
+        <FreeLabShowcase lang={lang} onOpen={onOpenFreeLab} programme={freeLabProgramme} />
 
         {/* 2. Onglets Semestre + champ recherche léger */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

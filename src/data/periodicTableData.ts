@@ -555,6 +555,34 @@ export const ELEMENTS_BY_SYMBOL: ReadonlyMap<string, PeriodicElement> = new Map(
   PERIODIC_ELEMENTS.map((el) => [el.symbol, el])
 );
 
+/** Electron shells from the nucleus outwards (n = 1..7) */
+export const SHELL_NAMES = ['K', 'L', 'M', 'N', 'O', 'P', 'Q'] as const;
+
+const NOBLE_GAS_SHELLS: Record<string, number[]> = {
+  He: [2],
+  Ne: [2, 8],
+  Ar: [2, 8, 8],
+  Kr: [2, 8, 18, 8],
+  Xe: [2, 8, 18, 18, 8],
+  Rn: [2, 8, 18, 32, 18, 8],
+};
+
+const SUPERSCRIPT_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+
+/** Electrons per shell (K, L, M…), derived from the element's electronConfig. */
+export function getElectronShells(element: PeriodicElement): number[] {
+  // "(K)²(L)⁴ · 1s² 2s² 2p²" and "[Ar] 3d⁶ 4s²" both end with the subshell notation
+  const notation = element.electronConfig.split('·').pop() ?? '';
+  const core = notation.match(/\[(\w+)\]/)?.[1];
+  const shells = core ? [...NOBLE_GAS_SHELLS[core]] : [];
+  for (const [, n, count] of notation.matchAll(/(\d)[spdf]([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g)) {
+    const index = Number(n) - 1;
+    const electrons = Number([...count].map((c) => SUPERSCRIPT_DIGITS.indexOf(c)).join(''));
+    shells[index] = (shells[index] ?? 0) + electrons;
+  }
+  return shells;
+}
+
 export interface MolarMassBreakdownItem {
   symbol: string;
   count: number;

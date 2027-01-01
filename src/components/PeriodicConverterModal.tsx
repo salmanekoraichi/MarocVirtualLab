@@ -5,6 +5,7 @@ import {
   Calculator,
   CheckCircle2,
   FlaskConical,
+  Lightbulb,
   Plus,
   Scale,
   Sparkles,
@@ -23,8 +24,10 @@ import {
   SI_CONVERSION_CATEGORIES,
   SiCategoryId,
 } from '../data/periodicTableData';
+import { ELEMENT_CATEGORY_INFO } from '../data/elementCategoryInfo';
 import { Lang } from '../types/lab';
 import { playClick } from '../utils/soundFx';
+import { AtomShellDiagram, ElectronShellSummary } from './AtomShellDiagram';
 
 export interface PeriodicConverterModalProps {
   lang: Lang;
@@ -181,6 +184,20 @@ export function PeriodicConverterModal({
     setToUnit(fromUnit);
   };
 
+  const handleSelectFamily = (cat: ElementCategory) => {
+    playClick();
+    if (categoryFilter === cat) {
+      setCategoryFilter('ALL');
+      return;
+    }
+    setCategoryFilter(cat);
+    // Show an atom of the chosen family next to its description
+    if (selectedElement.category !== cat) {
+      const first = PERIODIC_ELEMENTS.find((el) => el.category === cat);
+      if (first) setSelectedElement(first);
+    }
+  };
+
   const handleAppendSymbol = (symbol: string) => {
     playClick();
     setFormulaInput((prev) => `${prev.trim()}${symbol}`);
@@ -206,7 +223,7 @@ export function PeriodicConverterModal({
     >
       <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-700/80 dark:bg-slate-950 dark:text-slate-100">
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-cyan-50 via-white to-emerald-50 px-4 py-3.5 sm:px-6 dark:border-slate-800 dark:from-slate-900 dark:via-slate-950 dark:to-cyan-950/40">
+        <header className="flex items-start justify-between gap-3 sm:items-center border-b border-slate-200 bg-gradient-to-r from-cyan-50 via-white to-emerald-50 px-4 py-3.5 sm:px-6 dark:border-slate-800 dark:from-slate-900 dark:via-slate-950 dark:to-cyan-950/40">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-600 text-white shadow-sm dark:bg-cyan-500">
               <Atom className="h-5 w-5" />
@@ -238,7 +255,7 @@ export function PeriodicConverterModal({
               onClose();
             }}
             aria-label={isAr ? 'إغلاق' : 'Fermer'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -334,7 +351,22 @@ export function PeriodicConverterModal({
                     </button>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="mt-4 flex flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row dark:border-slate-800 dark:bg-slate-950">
+                    <AtomShellDiagram
+                      element={selectedElement}
+                      lang={lang}
+                      showLabels
+                      className="w-full max-w-[250px] shrink-0 sm:w-[58%]"
+                    />
+                    <div>
+                      <div className="mb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {isAr ? 'الطبقات الإلكترونية' : 'Couches électroniques'}
+                      </div>
+                      <ElectronShellSummary element={selectedElement} lang={lang} />
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-2 gap-2.5 text-xs">
                     <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-950/70">
                       <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         {isAr ? 'الكتلة المولية الذرية M' : 'Masse molaire M'}
@@ -519,10 +551,8 @@ export function PeriodicConverterModal({
                   <button
                     key={cat}
                     type="button"
-                    onClick={() => {
-                      playClick();
-                      setCategoryFilter((prev) => (prev === cat ? 'ALL' : cat));
-                    }}
+                    onClick={() => handleSelectFamily(cat)}
+                    aria-pressed={categoryFilter === cat}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                       categoryFilter === cat
                         ? 'ring-2 ring-cyan-500 ' + CATEGORY_TILE_STYLES[cat]
@@ -535,6 +565,45 @@ export function PeriodicConverterModal({
                 ))}
               </div>
 
+              {categoryFilter !== 'ALL' && (
+                <section
+                  data-family={categoryFilter}
+                  aria-live="polite"
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/60"
+                >
+                  <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white">
+                    <span className={`h-2.5 w-2.5 rounded-full ${CATEGORY_DOT_STYLES[categoryFilter]}`} />
+                    {ELEMENT_CATEGORY_LABELS[categoryFilter][lang]}
+                  </h3>
+                  <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                    {ELEMENT_CATEGORY_INFO[categoryFilter].summary[lang]}
+                  </p>
+                  <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+                    {(
+                      [
+                        ['outerShell', isAr ? 'الطبقة الخارجية' : 'Couche externe'],
+                        ['ions', isAr ? 'الأيونات الشائعة' : 'Ions courants'],
+                        ['uses', isAr ? 'في الحياة اليومية' : 'Au quotidien'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <div key={key}>
+                        <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</dt>
+                        <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                          {ELEMENT_CATEGORY_INFO[categoryFilter][key][lang]}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      <strong>{isAr ? 'هل تعلم؟' : 'Le saviez-vous ?'}</strong>{' '}
+                      {ELEMENT_CATEGORY_INFO[categoryFilter].funFact[lang]}
+                    </span>
+                  </p>
+                </section>
+              )}
+
               {/* Interactive Periodic Grid (Periods 1..4, 18 columns) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -544,19 +613,37 @@ export function PeriodicConverterModal({
                       : 'Périodes 1 à 4 (Tableau complet Z = 1..36)'}
                   </h3>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {isAr ? 'انقر على أي عنصر لعرض تفاصيله' : 'Cliquez sur un élément pour ses détails'}
+                    {isAr ? 'انقر على عنصر أو عائلة لعرض التفاصيل' : 'Cliquez sur un élément ou une famille'}
                   </span>
                 </div>
 
                 <div className="overflow-x-auto pb-2" dir="ltr">
                   <div className="grid min-w-[780px] grid-cols-18 gap-1.5" style={{ gridTemplateColumns: 'repeat(18, minmax(0, 1fr))' }}>
+                    <div
+                      dir={isAr ? 'rtl' : 'ltr'}
+                      className="flex items-center justify-center gap-5 px-4"
+                      style={{ gridColumn: '3 / 13', gridRow: '1 / 4' }}
+                    >
+                      <AtomShellDiagram
+                        element={selectedElement}
+                        lang={lang}
+                        className="h-52 w-52 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-base font-extrabold text-slate-900 dark:text-white">
+                          {selectedElement.name[lang]}
+                        </div>
+                        <div className="mb-2 font-mono text-xs text-slate-500 dark:text-slate-400" dir="ltr">
+                          Z = {selectedElement.z} · {selectedElement.molarMass} g/mol
+                        </div>
+                        <ElectronShellSummary element={selectedElement} lang={lang} />
+                      </div>
+                    </div>
                     {[1, 2, 3, 4].map((period) =>
                       Array.from({ length: 18 }, (_, idx) => {
                         const group = idx + 1;
                         const el = mainGridMap.get(`${period}-${group}`);
-                        if (!el) {
-                          return <div key={`empty-${period}-${group}`} className="h-14" />;
-                        }
+                        if (!el) return null;
                         const isSelected = selectedElement.z === el.z;
                         const isDimmed =
                           categoryFilter !== 'ALL' && el.category !== categoryFilter;
@@ -564,11 +651,12 @@ export function PeriodicConverterModal({
                           <button
                             key={el.z}
                             type="button"
+                            style={{ gridColumn: group, gridRow: period }}
                             onClick={() => {
                               playClick();
                               setSelectedElement(el);
                             }}
-                            className={`flex h-14 flex-col items-center justify-between rounded-lg border p-1 text-center transition ${
+                            className={`flex h-16 flex-col items-center justify-between rounded-lg border p-1 text-center transition ${
                               CATEGORY_TILE_STYLES[el.category]
                             } ${
                               isSelected
